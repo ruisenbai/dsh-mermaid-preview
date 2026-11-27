@@ -13,7 +13,7 @@
  * ../src/theme.js so the demo and the plugin can never drift apart.
  */
 
-import { configForVariant, THEME_VARIANT, THEME_VARIANTS } from '../src/theme.js'
+import { configForVariant, themeVariantFor, THEME_VARIANT, THEME_VARIANTS } from '../src/theme.js'
 
 const MERMAID_VERSION = '11.17.2'
 /** The vendored engine, served by the demo server from the package. */
@@ -184,6 +184,7 @@ const VARIANT_LABELS = {
   material: 'Material 2',
   polaris: 'Polaris',
   quiet: 'dsh 中性',
+  'original-blue': '初版蓝',
 }
 
 const storedVariant = (() => {
@@ -389,12 +390,12 @@ const loadMermaid = () => {
    hardcoded anywhere else in this file.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const configureMermaid = (mermaid, scheme) => {
+const configureMermaid = (mermaid, scheme, kind) => {
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'strict',
     suppressErrorRendering: true,
-    ...configForVariant(scheme, variantPreference),
+    ...configForVariant(scheme, themeVariantFor(variantPreference, kind)),
   })
 }
 
@@ -529,7 +530,7 @@ const renderNow = async () => {
     const mermaid = await loadMermaid()
     if (token !== renderToken) return
     setStatus('rendering', '渲染中')
-    configureMermaid(mermaid, effectiveScheme())
+    configureMermaid(mermaid, effectiveScheme(), currentType)
     renderId = `dsh-demo-${(renderUid += 1)}`
     const startedAt = performance.now()
     const result = await mermaid.render(renderId, code)

@@ -160,12 +160,8 @@ npm run demo        # → http://localhost:8090
 
 ## 特性
 
-**🎨 8 套设计系统主题，卡片里直接换**
-默认 **Radix Colors**，另有 Apple HIG、GitHub Primer、IBM Carbon、Atlassian、
-Material Design 2、Shopify Polaris，以及一套中性的 dsh 主题。每套都从该系统官方的
-实色/中性色 token 重新推导粉彩节点、数据图 ramp、序列图与便签配色；节点圆角跟随该
-系统的形状语言（Carbon/Material 更方，Radix/Apple 更圆）。点卡片头部的调色板按钮就能
-换，页面上所有图表即时重绘，选择记在 localStorage 里。
+**🎨 卡片内切换 9 套配色**
+默认 **Radix Colors**，另有 Apple HIG、GitHub Primer、IBM Carbon、Atlassian、Material Design 2、Shopify Polaris、dsh 中性和初版蓝。**初版蓝**使用旧版流程图的浅蓝、深蓝节点及判断框色值，并跟随界面明暗模式。点卡片头部的调色板按钮即可切换，插件会记住选择。
 
 **🌗 跟随明暗与语言**
 切主题时图表配色、卡片和查看器一起重绘；按钮和提示走 dsh 的 locale 服务，中英随界面切换。
@@ -176,7 +172,9 @@ Material Design 2、Shopify Polaris，以及一套中性的 dsh 主题。每套�
 流程图中的长中文标签有更多换行空间，并保留手写换行。判断节点用细虚线圆角框显示，颜色取自当前主题或图中指定的颜色。
 
 **🔍 全窗口查看器**
-点图表或头部放大按钮进入。滚轮以光标为中心缩放，按住左键拖动可以平移。双击节点文字、连线标签或分组标题，选中后可按 `Ctrl+C`（macOS 用 `Cmd+C`）或右键复制。双击图中的空白处切换适应窗口和 1:1，按 `0` 复位，按 `Esc` 关闭。
+点图中的空白处或头部放大按钮进入。正文和查看器里的节点文字、连线标签和分组标题都可以按住左键拖选，再按 `Ctrl+C`（macOS 用 `Cmd+C`）或右键复制。查看器里双击文字可选中整个标签。
+
+查看器中，滚轮以光标为中心缩放，从空白处按住左键拖动可平移。双击空白处切换适应窗口和 1:1，按 `0` 复位，按 `Esc` 关闭。
 
 同时启用 Mermaid 右侧栏插件时，同一条消息的流程图可以在正文和右侧栏查看。
 
@@ -265,14 +263,14 @@ flowchart LR
 
 ### 图太宽，字看不清
 
-点图表本身或卡片头部的放大按钮，进全窗口查看器。查看器用的是 SVG 副本，
+点图中的空白处或卡片头部的放大按钮，进全窗口查看器。查看器用的是 SVG 副本，
 关闭后代码块不受影响。
 
 ### 图表配色和我以前看到的不一样
 
 0.5.0 起用各设计系统的色板重绘 `base` 主题（默认 Radix Colors），不再用 mermaid 默认
 调色板。想换默认值就改 `src/theme.js` 顶部的 `THEME_VARIANT`
-（`radix` / `apple` / `github` / `carbon` / `atlassian` / `material` / `polaris` / `quiet`），
+（`radix` / `apple` / `github` / `carbon` / `atlassian` / `material` / `polaris` / `quiet` / `original-blue`），
 然后 `npm run build`。围栏里的 `%%{init: …}%%` 指令仍然可以覆盖主题。
 
 ### 某个 `text` 围栏被渲染成了图

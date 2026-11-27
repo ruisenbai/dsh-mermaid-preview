@@ -164,13 +164,8 @@ More diagram examples: [examples/showcase.md](./examples/showcase.md).
 
 ## Features
 
-**🎨 Eight design-system themes, switchable from the card**
-Default **Radix Colors**, plus Apple HIG, GitHub Primer, IBM Carbon, Atlassian,
-Material Design 2, Shopify Polaris and a neutral dsh theme. Each one derives its
-pastel nodes, data ramps and sequence/note/number colours from that system's real
-tokens; corner radius follows the system's shape language. The palette button in the
-card header opens the menu — every diagram repaints immediately and the choice is
-remembered in `localStorage`.
+**🎨 Nine palettes, switchable from the card**
+Default **Radix Colors**, plus Apple HIG, GitHub Primer, IBM Carbon, Atlassian, Material Design 2, Shopify Polaris, dsh neutral and Original blue. **Original blue** uses the early local preview's light and dark blue flowchart colors, including the decision boxes. Use the palette button in the card header to switch. The plugin remembers your choice.
 
 **🌗 Follows light/dark and locale**
 Palette, card and viewer repaint together on a theme switch; UI copy goes through
@@ -182,7 +177,9 @@ Wide flowchart cards can extend up to 10 CJK character widths past each text mar
 Long Chinese labels have more room to wrap and keep explicit line breaks. Decisions appear as rounded boxes with dashed outlines, using the current theme or the colors set in the diagram.
 
 **🔍 Full-window viewer**
-Click the diagram or its zoom control to open the viewer. Roll the mouse wheel to zoom at the cursor and drag with the left button to pan. Double-click a node label, arrow label, or group title to select it, then use `Ctrl+C` (`Cmd+C` on macOS) or the context menu to copy. Double-click an empty area of the drawing to toggle fit and 1:1. Press `0` to reset and `Esc` to close.
+Click a blank area of the diagram or its zoom control to open the viewer. In chat and in the viewer, drag with the left button to select text in a node label, arrow label, or group title. Use `Ctrl+C` (`Cmd+C` on macOS) or the context menu to copy. Double-click a label in the viewer to select it in full.
+
+In the viewer, scroll to zoom at the cursor and drag from a blank area to pan. Double-click a blank area of the drawing to toggle fit and 1:1. Press `0` to reset and `Esc` to close.
 
 With the Mermaid sidebar plugin enabled, the same message's flowcharts are available in chat and in the sidebar.
 
@@ -285,7 +282,7 @@ shows its note about 3 seconds late.
 
 ### Too wide to read
 
-Click the diagram (or the header's zoom control) for the full-window viewer. It uses a
+Click a blank area of the diagram or the header's zoom control for the full-window viewer. It uses a
 copy of the SVG, so the code block is untouched.
 
 ### The colours are not what mermaid normally looks like
@@ -294,7 +291,7 @@ Since 0.5.0 diagrams are repainted onto `base` with each design system's palette
 Colors by default) rather than mermaid's default palette. To change the default, edit
 `THEME_VARIANT` at the top of `src/theme.js`
 (`radix` / `apple` / `github` / `carbon` / `atlassian` / `material` / `polaris` /
-`quiet`) and rebuild. A `%%{init: …}%%` directive inside the fence still wins.
+`quiet` / `original-blue`) and rebuild. A `%%{init: …}%%` directive inside the fence still wins.
 
 ### A non-mermaid fence turned into a diagram
 

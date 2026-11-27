@@ -149,6 +149,107 @@ test('flowchart preview in the built client', { timeout: 80_000 }, async (t) => 
     } finally { await context.close() }
   })
 
+  await t.test('Original blue uses the original flowchart colors and remembers the selected palette', async () => {
+    const flow = [
+      'graph TD', 'subgraph Audit["审核流程"]', 'A["普通步骤"] -->|继续| B{"判断节点"}',
+      'B --> C["自定义步骤"]', 'B --> D{"自定义判断"}', 'D --> E["另一普通步骤"]', 'end',
+      'classDef marked fill:#f4e7a7,stroke:#984318,color:#482012', 'class C,D marked',
+      'linkStyle 1 stroke:#d02462',
+    ].join('\n')
+    const { context, page, start, card } = await open({
+      original: flow,
+      originalSvg: `---\nconfig:\n  htmlLabels: false\n---\n${flow}`,
+      sequence: 'sequenceDiagram\nparticipant A\nparticipant B\nA->>B: 继续',
+    })
+    try {
+      const expected = {
+        light: {
+          step: ['#e5f1fb', '#7396af', '#173951'], decision: ['#eaf4fc', '#587c97', '#193f5b'],
+          group: ['#f7f9fb', '#a4b5c3', '#344d60'], edgeLabel: ['#f1f7fc', '#173951'], link: '#5e7383',
+        },
+        dark: {
+          step: ['#163b56', '#678ca5', '#e2f1fc'], decision: ['#001620', '#20405f', '#98cdff'],
+          group: ['#282f36', '#556875', '#d6e4ee'], edgeLabel: ['#102938', '#e2f1fc'], link: '#a0b3c0',
+        },
+      }
+      const read = svg => svg.evaluate(root => {
+        const color = (element, property) => getComputedStyle(element)[property].replace(
+          /^rgb\((\d+), (\d+), (\d+)\)$/, (_, ...values) =>
+            `#${values.slice(0, 3).map(value => Number(value).toString(16).padStart(2, '0')).join('')}`,
+        )
+        const labelColor = label => color(label, label.localName === 'text' ? 'fill' : 'color')
+        const paint = (shape, label) => [color(shape, 'fill'), color(shape, 'stroke'), labelColor(label)]
+        const node = id => root.querySelector(`g.node[id*="flowchart-${id}-"]`)
+        const nodeColors = id => paint(node(id).querySelector(':scope > .label-container'), node(id).querySelector('foreignObject p, text'))
+        const decision = node('B').querySelector(':scope > rect.label-container')
+        const edge = Array.from(root.querySelectorAll('g.edgeLabel')).find(label => label.textContent.includes('继续'))
+        const edgeLabel = edge.querySelector('rect.background, p')
+        return {
+          step: nodeColors('A'), otherStep: nodeColors('E'), decision: nodeColors('B'),
+          authoredStep: nodeColors('C'), authoredDecision: nodeColors('D'),
+          stepRadius: getComputedStyle(node('A').querySelector(':scope > rect.label-container')).rx,
+          decisionRadius: getComputedStyle(decision).rx,
+          dash: getComputedStyle(decision).strokeDasharray,
+          group: paint(root.querySelector('.cluster rect'), root.querySelector('.cluster-label :is(foreignObject p, text)')),
+          link: color(root.querySelector('path[data-id="L_A_B_0"]'), 'stroke'),
+          authoredLink: color(root.querySelector('path[data-id="L_B_C_0"]'), 'stroke'),
+          marker: color(root.querySelector('marker'), 'fill'),
+          edgeLabel: [color(edgeLabel, edgeLabel.localName === 'rect' ? 'fill' : 'backgroundColor'), labelColor(edge.querySelector('p, text'))],
+        }
+      })
+      const assertPaint = async (svg, { step, decision, group, edgeLabel, link }) => {
+        const authored = ['#f4e7a7', '#984318', '#482012']
+        assert.deepEqual(await read(svg), {
+          step, otherStep: step, decision, authoredStep: authored, authoredDecision: authored,
+          stepRadius: '8px', decisionRadius: '14px', dash: '2px, 3px',
+          group, link, authoredLink: '#d02462', marker: link, edgeLabel,
+        })
+      }
+      const waitForPaint = (name, fill) => page.waitForFunction(({ selector, fill }) => {
+        const shape = document.querySelector(selector)
+        return shape !== null && getComputedStyle(shape).fill === fill
+      }, {
+        selector: `#${name} ${cardSvg} g.node[id*="flowchart-A-"] > .label-container`,
+        fill: `rgb(${fill.slice(1).match(/../g).map(value => parseInt(value, 16)).join(', ')})`,
+      })
+      await start()
+      const sequence = await card('sequence')
+      const actorFill = () => sequence.locator(`${cardSvg} rect.actor`).first().evaluate(rect => getComputedStyle(rect).fill)
+      const initialActorFill = await actorFill()
+      const block = await card('original')
+      const menuButton = block.locator('[data-dsh-mermaid-tool=theme]')
+      await menuButton.click()
+      const choice = page.getByRole('menuitemradio', { name: 'Original blue', exact: true })
+      await choice.click()
+      assert.equal(await page.evaluate(() => localStorage.getItem('dsh-mermaid-preview:theme')), 'original-blue')
+      for (const scheme of ['light', 'dark']) {
+        if (scheme === 'dark') await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
+        for (const name of ['original', 'originalSvg']) {
+          const chart = await card(name)
+          await waitForPaint(name, expected[scheme].step[0])
+          await assertPaint(chart.locator(cardSvg), expected[scheme])
+        }
+        await menuButton.scrollIntoViewIfNeeded()
+        await block.getByRole('button', { name: 'Zoom', exact: true }).click()
+        await assertPaint(page.locator('[data-dsh-mermaid-zoom] .dsh-mermaid-zoom-paper > svg'), expected[scheme])
+        await page.keyboard.press('Escape')
+        if (scheme === 'light') {
+          const currentSequence = await card('sequence')
+          await currentSequence.locator(cardSvg).waitFor()
+          assert.equal(await actorFill(), initialActorFill)
+        }
+      }
+      await page.evaluate(() => window.disposePreview())
+      await start()
+      await card('original')
+      await waitForPaint('original', expected.dark.step[0])
+      await menuButton.click()
+      assert.equal(await choice.getAttribute('aria-checked'), 'true')
+      await page.getByRole('menuitemradio', { name: 'Radix Colors', exact: true }).click()
+      assert.equal(await page.evaluate(() => localStorage.getItem('dsh-mermaid-preview:theme')), 'radix')
+    } finally { await context.close() }
+  })
+
   await t.test('independent flows stack and links and self-loops remain', async () => {
     const { context, start, card } = await open({ stacked, linked })
     try {
@@ -411,6 +512,59 @@ test('flowchart preview in the built client', { timeout: 80_000 }, async (t) => 
       await setTypography({ leading: 2.2, tracking: '0.06em', weight: 600, style: 'italic' })
       assert.deepEqual(await proseSpacing(), ['35.2px', '0.96px', '600', 'italic'])
       await compare()
+    } finally { await context.close() }
+  })
+
+  await t.test('left dragging selects and copies part of a label in chat and in the viewer', async () => {
+    const { context, page, start, card } = await open({ decisions, svgLabels })
+    try {
+      await start()
+      const viewer = page.locator('[data-dsh-mermaid-zoom]')
+      const node = ['.node .label', '来自修改入口', 2, 4]
+      const labels = [node, ['g.edgeLabel .label', '初审通过', 1, 3], ['.cluster-label', '审核流程', 1, 3]]
+      const dragAndCopy = async (surface, [selector, text, start, end]) => {
+        const label = surface.locator(selector).filter({ hasText: text }).first()
+        const points = await label.evaluate((element, { text, start, end }) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+          while (walker.nextNode()) {
+            const node = walker.currentNode
+            const offset = node.data.indexOf(text)
+            if (offset < 0) continue
+            const point = (index, trailing) => {
+              const range = document.createRange()
+              range.setStart(node, offset + index)
+              range.setEnd(node, offset + index + 1)
+              const glyph = range.getBoundingClientRect()
+              return [glyph.left + glyph.width * (trailing ? 0.8 : 0.2), glyph.top + glyph.height / 2]
+            }
+            return [point(start, false), point(end - 1, true)]
+          }
+          throw new Error(`Label ${text} is missing its text node`)
+        }, { text, start, end })
+        await page.evaluate(() => navigator.clipboard.writeText(''))
+        await page.mouse.move(...points[0])
+        await page.mouse.down()
+        await page.mouse.move(...points[1], { steps: 6 })
+        await page.mouse.up()
+        const expected = text.slice(start, end)
+        assert.equal(await page.evaluate(() => window.getSelection().toString()), expected)
+        await page.keyboard.press('Control+c')
+        await page.waitForFunction(value => navigator.clipboard.readText().then(text => text === value), expected)
+      }
+      for (const [name, targets] of [['decisions', labels], ['svgLabels', [node]]]) {
+        const block = await card(name)
+        const canvas = block.locator('.dsh-mermaid-canvas')
+        for (const target of targets) await dragAndCopy(canvas, target)
+        assert.equal(await viewer.isVisible(), false)
+
+        await canvas.click({ position: { x: 10, y: 10 } })
+        await viewer.waitFor()
+        const pan = viewer.locator('.dsh-mermaid-zoom-pan')
+        const position = await pan.evaluate(element => element.style.transform)
+        for (const target of targets) await dragAndCopy(viewer, target)
+        assert.equal(await pan.evaluate(element => element.style.transform), position)
+        await page.keyboard.press('Escape')
+      }
     } finally { await context.close() }
   })
 

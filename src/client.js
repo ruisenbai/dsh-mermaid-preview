@@ -170,8 +170,7 @@ const FIT_STORAGE_KEY = `${PLUGIN_ID}:fit-mode`
 
 /**
  * Diagram themes offered in the card header, in reading order. The system names
- * stay untranslated; `quiet` is the plugin's own neutral theme and follows the
- * interface language through `themeNeutral`.
+ * stay untranslated; the local palettes use the interface language.
  */
 const THEME_CHOICES = [
   { id: 'radix', label: 'Radix Colors' },
@@ -182,6 +181,7 @@ const THEME_CHOICES = [
   { id: 'material', label: 'Material Design' },
   { id: 'polaris', label: 'Shopify Polaris' },
   { id: 'quiet', key: 'themeNeutral' },
+  { id: 'original-blue', key: 'themeOriginalBlue' },
 ]
 
 /**
@@ -246,7 +246,7 @@ const FLOWCHART_SVG = 'data-dsh-mermaid-flowchart'
 const LABEL_FONT_PROPERTIES = ['font-family', 'font-size', 'font-style', 'font-weight', 'line-height', 'letter-spacing']
 const HTML_LABEL_BLOCKS = 'foreignObject > div, foreignObject :is(p, li, td, th, blockquote, dd, dt, h1, h2, h3, h4, h5, h6)'
 
-const VIEWER_LABEL = '.dsh-mermaid-zoom-paper :is(.node .label, .rough-node .label, .cluster-label, g.edgeLabel .label) :is(text, .nodeLabel, span.edgeLabel)'
+const DIAGRAM_LABEL = ':is(.dsh-mermaid-canvas, .dsh-mermaid-zoom-paper) :is(.node .label, .rough-node .label, .cluster-label, g.edgeLabel .label) :is(text, .nodeLabel, span.edgeLabel)'
 
 /** Attribute marking the body we hide while the diagram is shown. */
 const HIDDEN = 'data-dsh-mermaid-hidden'
@@ -324,9 +324,10 @@ const DICT = {
     zoomOut: 'Zoom out',
     zoomFit: 'Fit',
     zoomClose: 'Close',
-    zoomHint: 'Scroll to zoom · Drag to pan · Double-click a label to select it · Esc to close',
+    zoomHint: 'Scroll to zoom · Drag text to select · Drag elsewhere to pan · Esc to close',
     theme: 'Theme',
     themeNeutral: 'dsh neutral',
+    themeOriginalBlue: 'Original blue',
     layoutGrowAction: 'Full expand: the card follows the diagram height',
     layoutScrollAction: 'Scroll container: tall diagrams scroll inside the card',
     loadFailed: 'Mermaid engine not found',
@@ -346,9 +347,10 @@ const DICT = {
     zoomOut: '缩小',
     zoomFit: '适应窗口',
     zoomClose: '关闭',
-    zoomHint: '滚轮缩放 · 左键拖动平移 · 双击文字选中 · Esc 关闭',
+    zoomHint: '滚轮缩放 · 拖动文字选中 · 拖动空白处平移 · Esc 关闭',
     theme: '主题',
     themeNeutral: 'dsh 中性',
+    themeOriginalBlue: '初版蓝',
     layoutGrowAction: '完整展开：卡片随图变高',
     layoutScrollAction: '滚动容器：高图在卡片内滚动',
     loadFailed: '图表引擎未找到',
@@ -519,6 +521,24 @@ const stackFlowchart = (svg, nodes, edges, groups, padding) => {
     svg.setAttribute('width', String(w))
     svg.setAttribute('height', String(h))
   }
+}
+
+/** Find the label under a pointer or a selection endpoint. */
+const diagramLabelAt = (target) => {
+  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
+  return element?.closest(DIAGRAM_LABEL) ?? null
+}
+
+/** Restore authored line breaks when copying an entire SVG label. */
+const copyDiagramLabel = (event) => {
+  const selection = window.getSelection()
+  if (event.clipboardData === null || selection?.isCollapsed !== false) return
+  const label = diagramLabelAt(selection.anchorNode)
+  const text = label?.dataset.dshMermaidLabelText
+  if (text === undefined || !label.contains(selection.focusNode)
+    || selection.getRangeAt(0).toString() !== label.textContent) return
+  event.clipboardData.setData('text/plain', text)
+  event.preventDefault()
 }
 
 /** SVG text selection concatenates tspan rows. Recover the original plain-text breaks where available. */
@@ -1163,7 +1183,7 @@ export default {
         padding: ${ZOOM_PAPER_PAD}px;
       }
       .dsh-mermaid-zoom-paper > svg { display: block; }
-      ${VIEWER_LABEL} {
+      ${DIAGRAM_LABEL} {
         user-select: text;
         cursor: text;
       }
@@ -1411,14 +1431,14 @@ export default {
     // what the key holds.
     let configuredKey = null
     let configuredOn = null
-    /** @param scheme - the active colour scheme, read once by the caller. */
-    const configure = (mermaid, scheme) => {
-      const key = `${scheme}|${state.variant}`
+    /** @param variant - the palette available for the diagram being rendered. */
+    const configure = (mermaid, scheme, variant) => {
+      const key = `${scheme}|${variant}`
       // The instance check covers a shell that swaps `window.mermaid` for a
       // fresh one, which would leave our key pointing at a config nobody applied.
       if (configuredKey === key && configuredOn === mermaid) return
       mermaid.initialize({
-        ...configForVariant(scheme, state.variant),
+        ...configForVariant(scheme, variant),
         startOnLoad: false,
         securityLevel: 'strict',
         suppressErrorRendering: true,
@@ -1659,7 +1679,7 @@ export default {
       record.block.toggleAttribute(READING_FLOW, readable && flowchart)
       record.canvas.hidden = !readable
       record.canvas.classList.toggle('dsh-mermaid-zoomable', readable)
-      record.canvas.title = readable ? t('zoom') : ''
+      record.canvas.title = readable && !flowchart ? t('zoom') : ''
       record.zoom.hidden = !readable
       record.source.hidden = failed
       record.source.setAttribute('aria-pressed', String(record.showSource))
@@ -1831,8 +1851,11 @@ export default {
         if (!record.showSource) fitReading(record)
       })
       zoom.addEventListener('click', () => openViewer(record))
-      canvas.addEventListener('click', () => {
-        if (record.done === true && !record.showSource) openViewer(record)
+      canvas.addEventListener('click', (event) => {
+        if (record.done !== true || record.showSource || diagramLabelAt(event.target) !== null) return
+        const selection = window.getSelection()
+        if (selection?.isCollapsed === false && canvas.contains(selection.anchorNode)) return
+        openViewer(record)
       })
       holder.append(head, canvas, error)
       block.append(holder)
@@ -2005,7 +2028,6 @@ export default {
         focus: null,
         /** the pointer gesture in flight */
         drag: null,
-        selectedLabel: null,
         width: 0,
         height: 0,
         scale: 1,
@@ -2064,10 +2086,13 @@ export default {
           })
         }
       }, { passive: false })
-      on(stage, 'selectstart', (event) => event.preventDefault())
+      on(stage, 'selectstart', (event) => {
+        if (viewer.drag !== null || diagramLabelAt(event.target) === null) event.preventDefault()
+      })
       on(stage, 'dragstart', (event) => event.preventDefault())
       on(stage, 'pointerdown', (event) => {
         if (!active() || !event.isPrimary || event.button !== 0) return
+        if (event.pointerType === 'mouse' && diagramLabelAt(event.target) !== null) return
         viewer.drag = {
           id: event.pointerId,
           x: event.clientX,
@@ -2118,7 +2143,7 @@ export default {
       on(window, 'pointercancel', endDrag)
       on(stage, 'dblclick', (event) => {
         if (!active()) return
-        const label = event.target instanceof Element ? event.target.closest(VIEWER_LABEL) : null
+        const label = diagramLabelAt(event.target)
         const selection = window.getSelection()
         if (label !== null && selection !== null && label.textContent.trim() !== '') {
           event.preventDefault()
@@ -2126,7 +2151,6 @@ export default {
           range.selectNodeContents(label)
           selection.removeAllRanges()
           selection.addRange(range)
-          viewer.selectedLabel = label
           return
         }
         if (!viewer.atFit) {
@@ -2135,15 +2159,6 @@ export default {
         }
         const rect = stage.getBoundingClientRect()
         zoomViewerAt(viewer, 1, event.clientX - rect.left, event.clientY - rect.top)
-      })
-      on(document, 'copy', (event) => {
-        const label = viewer.selectedLabel
-        const selection = window.getSelection()
-        const text = label?.dataset.dshMermaidLabelText
-        if (!active() || text === undefined || event.clipboardData === null || selection?.isCollapsed !== false
-          || !label.contains(selection.anchorNode) || !label.contains(selection.focusNode)) return
-        event.clipboardData.setData('text/plain', text)
-        event.preventDefault()
       })
       on(window, 'resize', () => {
         if (!active()) return
@@ -2217,7 +2232,6 @@ export default {
       if (viewer === null || viewer.record === null) return
       viewer.record = null
       viewer.drag = null
-      viewer.selectedLabel = null
       viewer.stage.removeAttribute('data-dragging')
       viewer.el.hidden = true
       viewer.pan.replaceChildren()
@@ -2649,7 +2663,7 @@ export default {
       const scheme = themeScheme()
       const palette = `${scheme}|${state.variant}`
       const code = record.code
-      configure(mermaid, scheme)
+      configure(mermaid, scheme, themeVariantFor(state.variant, record.kindName))
       // The card is already showing this diagram in this palette. Only a
       // redundant theme event or a repaint racing a paint reaches here, and a
       // Mermaid render is three orders of magnitude more expensive than this
@@ -2883,8 +2897,10 @@ export default {
       )) stale.remove()
       observer.observe(target, { childList: true, subtree: true, characterData: true })
       scan(target)
+      document.addEventListener('copy', copyDiagramLabel)
       return () => {
         state.disposed = true
+        document.removeEventListener('copy', copyDiagramLabel)
         observer.disconnect()
         for (const timer of state.timers.values()) window.clearTimeout(timer)
         state.timers.clear()

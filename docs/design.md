@@ -3,9 +3,7 @@
 面向 dsh 对话/轨迹等 Markdown 表面的图表渲染设计。目标不是「把 mermaid 画出来」，
 而是**让图表成为对话里有质感的内容**，而不是从别的产品里贴过来的第三方控件。
 
-> 本文档记录 0.5.0 的视觉重构（Radix Colors 等 7 套开源设计系统主题 + 中性备选）：
-> 设计原则、用到的 token、图表主题、卡片内主题切换器、卡片/查看器/失败态的规格，
-> 以及验证方式。
+> 主题菜单提供 7 套设计系统配色、dsh 中性和初版蓝，均随界面明暗模式切换。
 
 ---
 
@@ -72,6 +70,7 @@ mermaid 默认的 `default` / `dark` 主题是通用配色，和 dsh 放在一�
 | `material` | Material Design 2：Google 饱和色 + 柔和粉彩，2px 方角 |
 | `polaris` | Shopify Polaris：靛蓝/青绿/金，6px 圆角 |
 | `quiet`（备选） | 原来的 dsh 中性主题：白/深灰节点、发丝描边、DeepSeek 蓝只做点缀 |
+| `original-blue` | 初版蓝使用旧版流程图的节点、判断框、连线、标签和分组色值 |
 
 开源变体的色值来自各设计系统已发布的 token：Primer primitives、Radix Colors
 （step 9 实色 + slate 中性色）、Carbon Colors、@atlaskit/tokens、Material Design 2
@@ -80,9 +79,9 @@ mermaid 默认的 `default` / `dark` 主题是通用配色，和 dsh 放在一�
 色板表。极亮的规范色（如 Radix yellow/mint、Material yellow）会先做「描边可读性」
 归一到与卡片对比 ≥2.2，再参与循环，避免节点边框消失。
 
-切换：
+初版蓝只用于流程图。选中时，其他图型使用 Radix Colors，图中 `classDef`、`style` 和 `linkStyle` 指定的颜色优先。
 
-- **在卡片里切（推荐）**：每张图表卡片头部的调色板按钮打开主题菜单，8 套变体各带
+- **在卡片里切（推荐）**：每张图表卡片头部的调色板按钮打开主题菜单，9 套变体各带
   由自身色板取样的三色 swatch，当前项打勾。选择后页面上所有图表即时重绘，选择存在
   `localStorage`（`dsh-mermaid-preview:theme`），刷新或重开界面仍生效。菜单是挂在
   `<body>` 下的 fixed 弹层（不会被卡片的滚动容器裁掉），靠近视口底部时自动向上翻开，
@@ -93,7 +92,7 @@ mermaid 默认的 `default` / `dark` 主题是通用配色，和 dsh 放在一�
 
 ```js
 // src/theme.js
-export const THEME_VARIANT = 'radix'   // 或 apple / github / carbon / atlassian / material / polaris / quiet
+export const THEME_VARIANT = 'radix'   // 或 apple / github / carbon / atlassian / material / polaris / quiet / original-blue
 ```
 
 `CONFIG` 与字体栈所有变体共享。演示页顶部的「风格」下拉框可以在浏览器里实时对比
@@ -227,6 +226,7 @@ mermaid 测量 HTML label 时用的是挂在 `<body>` 下的临时 SVG（继承�
   C4 原色等）、无意外衬线字体、有效字号 ≥ 11px；图形自适应（1.5× 上限）与查看器
   适应窗口（2.5× 上限）也在真实插件产物上回归。
 - 独立演示页（`npm run demo`）直接 import `src/theme.js`，是随手看主题效果的最短路径。
+- `node --test scripts/check-flowchart.mjs` 在 Chromium 中检查初版蓝的明暗色值、正文与查看器一致性、自定义颜色和主题选择保存。
 
 ## 8. 已知边界
 

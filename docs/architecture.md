@@ -162,10 +162,7 @@ paint: loadMermaid → configure（每 (scheme, variant) 一次）→ 命中 SVG
   用它做「不再重试」的判据**——0.3.1 及之前正是如此：一次流式中途的解析失败会把块
   永久标记为 failed，之后即使围栏写完了（或被重新生成的消息复用同一个 DOM 节点）
   也再也不渲染，红字错误一直挂到组件重建。现在只有「文本没变且已成功/已放弃」才跳过。
-- **主题**：每次渲染前用 `configForVariant(themeScheme(), variant)` 初始化 mermaid
-  （`base` 主题 + 当前设计系统色板派生的 `themeVariables`/`themeCSS` + 各图型布局
-  配置；默认 Radix Colors，卡片头部可切换并持久化），详见
-  [design.md](./design.md) 与 §6。
+- **图表配色**由 `configForVariant()` 提供，包括 Mermaid `base` 主题的 `themeVariables`、`themeCSS` 和各图型布局。连续渲染使用相同方案时复用配置。详见 [design.md](./design.md) 与 §6。
 - **安全**：`securityLevel: 'strict'`（禁用 HTML 标签与脚本），
   `suppressErrorRendering: true`（mermaid 自己不会往页面里塞错误图）。
 
@@ -195,12 +192,7 @@ paint: loadMermaid → configure（每 (scheme, variant) 一次）→ 命中 SVG
 
 - 主题：`ctx.get('theme').getTheme().active.colorScheme` → `light` / `dark`；
   取不到时退回 `prefers-color-scheme`。`theme/change` 触发全部重绘。
-- **图表主题**：`src/theme.js` 用各开源设计系统的已发布色板重新推导 mermaid `base`
-  主题（7 套设计系统 + 中性主题，明暗各一套），带少量 `themeCSS` 几何修正与各图型
-  布局配置；默认 Radix Colors，卡片头部的主题菜单在运行时切换。字体用字面量而不是
-  `inherit`（mermaid 在宿主正文环境测量、在卡片代码字体环境渲染，继承字体会导致
-  class/state 标签被裁）。构建时该模块被内联进产物，运行时只多一个
-  `configForVariant()` 调用。详细规则见 [design.md](./design.md)。
+- **图表主题**由 `src/theme.js` 定义，包括 7 套设计系统配色、dsh 中性和初版蓝，均有浅色和深色方案。初版蓝为流程图使用旧版的原始色值，其他图型用 Radix Colors。卡片的主题菜单保存用户选择。构建时主题模块被内联进产物，使用同一字体栈测量和渲染标签。详细规则见 [design.md](./design.md)。
 - 语言：文案走 Client locale 服务，但**不在 `apply()` 里绑定一次**——客户端模块按依赖
   顺序挂载，本插件可能早于 locale 服务就绪，过早绑定会永久退到内置英文（这就是
   「界面中文、插件英文」的成因）。现在的解析顺序：

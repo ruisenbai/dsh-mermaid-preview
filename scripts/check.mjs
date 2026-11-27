@@ -90,7 +90,7 @@ check('bundle suppresses mermaid error diagrams', bundle.includes('suppressError
 check('bundle ships the in-card theme menu', bundle.includes('dsh-mermaid-theme-item') && bundle.includes('dsh-mermaid-theme-menu'))
 check(
   'bundle ships every theme variant',
-  ['radix', 'apple', 'github', 'carbon', 'atlassian', 'material', 'polaris', 'quiet']
+  ['radix', 'apple', 'github', 'carbon', 'atlassian', 'material', 'polaris', 'quiet', 'original-blue']
     .every((variant) => bundle.includes(`id: '${variant}'`)),
 )
 check('bundle persists the theme choice', bundle.includes('THEME_STORAGE_KEY') && bundle.includes('localStorage.setItem'))

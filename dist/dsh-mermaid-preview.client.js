@@ -1,8 +1,7 @@
 /**
  * dsh-mermaid-preview — the diagram theme.
  *
- * Two hand-built Mermaid `base` themes, both derived from the host's type stack
- * and geometry:
+ * Mermaid `base` themes share the plugin's font stack and diagram layout:
  *
  *   radix  (default) — Radix Colors: 12-step scales, step-9 solids for strokes,
  *          slate neutrals for text/surfaces. Open, even, modern.
@@ -13,6 +12,7 @@
  *          follows each system's corner radius).
  *   quiet  — the DSH-native neutral theme (white/graphite nodes, hairline
  *          strokes, DeepSeek blue accents).
+ *   original-blue — the local preview's original light and dark flowchart palettes.
  *
  * Switch with `THEME_VARIANT` below (one line, rebuild). `CONFIG` and the font
  * stack are shared; only the palettes, per-scheme Journey band arrays and the
@@ -1185,6 +1185,7 @@ const flowchartNodeGeometry = (node, useDefaultWrapping) => {
 
 /** Finish a decision outline with the colors already assigned by the theme and node classes. */
 const styleFlowchartDecision = (outline) => {
+  outline.parentElement?.setAttribute('data-dsh-mermaid-decision', '')
   outline.style.setProperty('rx', '14px', 'important')
   outline.style.setProperty('ry', '14px', 'important')
   outline.style.setProperty('stroke-dasharray', '2 3', 'important')
@@ -1660,6 +1661,8 @@ const makeThemeVariables = (rawPalette) => {
  * themeCSS
  * ------------------------------------------------------------------------- */
 
+const nodeCornerCSS = (radius) => `.node rect { rx: ${radius}px; ry: ${radius}px; }`
+
 /**
  * 6-colour node cycle. Targets only `.nodes g.node` so subgraph/cluster boxes
  * (drawn in `.clusters`) are never swallowed. `:not(.mindmap-node)` keeps the
@@ -1869,7 +1872,7 @@ ${gitChipRules}
   .mouth { stroke: ${p.darkTint ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)'}; }
 
   /* radii follow the design system's shape language */
-  .node rect { rx: ${corner}px; ry: ${corner}px; }
+  ${nodeCornerCSS(corner)}
   g.classGroup rect { rx: ${cornerSmall}px; ry: ${cornerSmall}px; }
   rect.actor { rx: ${corner}px; ry: ${corner}px; }
   .labelBox { rx: ${cornerSmall}px; ry: ${cornerSmall}px; }
@@ -2308,11 +2311,42 @@ const DESIGN_VARIANTS = Object.fromEntries(
   ]),
 )
 
+/** Node and line colors from the local preview 0.1.1 and decision colors from 0.1.2. */
+const ORIGINAL_BLUE = {
+  light: {
+    variables: {
+      darkMode: false, background: '#ffffff', primaryColor: '#e5f1fb', primaryTextColor: '#173951',
+      primaryBorderColor: '#7396af', lineColor: '#5e7383', edgeLabelBackground: '#f1f7fc',
+      clusterBkg: '#f7f9fb', clusterBorder: '#a4b5c3', titleColor: '#344d60',
+    },
+    decision: { fill: '#eaf4fc', stroke: '#587c97', text: '#193f5b' },
+  },
+  dark: {
+    variables: {
+      darkMode: true, background: '#2c2d2f', primaryColor: '#163b56', primaryTextColor: '#e2f1fc',
+      primaryBorderColor: '#678ca5', lineColor: '#a0b3c0', edgeLabelBackground: '#102938',
+      clusterBkg: '#282f36', clusterBorder: '#556875', titleColor: '#d6e4ee',
+    },
+    decision: { fill: '#001620', stroke: '#20405f', text: '#98cdff' },
+  },
+}
+
+const ORIGINAL_BLUE_THEMES = Object.fromEntries(
+  Object.entries(ORIGINAL_BLUE).map(([scheme, { variables, decision }]) => [scheme, {
+    theme: 'base',
+    themeVariables: { ...variables, fontSize: '14px' },
+    themeCSS: `
+      ${nodeCornerCSS(DESIGN_PALETTES.radix[scheme].radius)}
+      .edgeLabel rect.background { opacity: 1; stroke: ${variables.primaryBorderColor}; stroke-width: 1px; }
+      [data-dsh-mermaid-decision] > rect.label-container { fill: ${decision.fill}; stroke: ${decision.stroke}; }
+      [data-dsh-mermaid-decision] .label text,
+      [data-dsh-mermaid-decision] .label .nodeLabel { fill: ${decision.text}; color: ${decision.text}; }
+    `,
+  }]),
+)
+
 /**
- * The default variant. `radix` is the default (Radix Colors, the author's pick);
- * other options: `apple`, `github`, `carbon`, `atlassian`, `material`, `polaris`,
- * or `quiet` for the DSH-native neutral look. The plugin's card header switches
- * variants at runtime; this constant is the fallback until the reader picks one.
+ * Variant used until the reader selects one in the card header.
  */
 const THEME_VARIANT = 'radix'
 
@@ -2321,7 +2355,12 @@ const THEME_VARIANTS = {
   quiet: { themes: QUIET_THEMES, schemeConfig: QUIET_SCHEME_CONFIG },
   apple: { themes: APPLE_THEMES, schemeConfig: APPLE_SCHEME_CONFIG },
   ...DESIGN_VARIANTS,
+  'original-blue': { themes: ORIGINAL_BLUE_THEMES, schemeConfig: DESIGN_VARIANTS.radix.schemeConfig },
 }
+
+/** The local preview drew flowcharts. Render other diagram types with the regular default when Original blue is selected. */
+const themeVariantFor = (variant, kind) =>
+  variant === 'original-blue' && kind !== 'flowchart' && kind !== 'flowchart-elk' ? 'radix' : variant
 
 /**
  * Three representative solid hues per variant, for the in-card theme menu.
@@ -2331,6 +2370,7 @@ const THEME_VARIANTS = {
 const THEME_SWATCHES = {
   quiet: ['#4d6bfe', '#8a9099', '#c4c8cc'],
   apple: ['#0a84ff', '#30d158', '#ff9f0a'],
+  'original-blue': [ORIGINAL_BLUE.light.variables.primaryColor, ORIGINAL_BLUE.dark.variables.primaryColor, ORIGINAL_BLUE.dark.decision.fill],
   ...Object.fromEntries(
     Object.entries(DESIGN_PALETTES).map(([name, palette]) => [
       name,
@@ -2540,8 +2580,7 @@ const FIT_STORAGE_KEY = `${PLUGIN_ID}:fit-mode`
 
 /**
  * Diagram themes offered in the card header, in reading order. The system names
- * stay untranslated; `quiet` is the plugin's own neutral theme and follows the
- * interface language through `themeNeutral`.
+ * stay untranslated; the local palettes use the interface language.
  */
 const THEME_CHOICES = [
   { id: 'radix', label: 'Radix Colors' },
@@ -2552,6 +2591,7 @@ const THEME_CHOICES = [
   { id: 'material', label: 'Material Design' },
   { id: 'polaris', label: 'Shopify Polaris' },
   { id: 'quiet', key: 'themeNeutral' },
+  { id: 'original-blue', key: 'themeOriginalBlue' },
 ]
 
 /**
@@ -2616,7 +2656,7 @@ const FLOWCHART_SVG = 'data-dsh-mermaid-flowchart'
 const LABEL_FONT_PROPERTIES = ['font-family', 'font-size', 'font-style', 'font-weight', 'line-height', 'letter-spacing']
 const HTML_LABEL_BLOCKS = 'foreignObject > div, foreignObject :is(p, li, td, th, blockquote, dd, dt, h1, h2, h3, h4, h5, h6)'
 
-const VIEWER_LABEL = '.dsh-mermaid-zoom-paper :is(.node .label, .rough-node .label, .cluster-label, g.edgeLabel .label) :is(text, .nodeLabel, span.edgeLabel)'
+const DIAGRAM_LABEL = ':is(.dsh-mermaid-canvas, .dsh-mermaid-zoom-paper) :is(.node .label, .rough-node .label, .cluster-label, g.edgeLabel .label) :is(text, .nodeLabel, span.edgeLabel)'
 
 /** Attribute marking the body we hide while the diagram is shown. */
 const HIDDEN = 'data-dsh-mermaid-hidden'
@@ -2694,9 +2734,10 @@ const DICT = {
     zoomOut: 'Zoom out',
     zoomFit: 'Fit',
     zoomClose: 'Close',
-    zoomHint: 'Scroll to zoom · Drag to pan · Double-click a label to select it · Esc to close',
+    zoomHint: 'Scroll to zoom · Drag text to select · Drag elsewhere to pan · Esc to close',
     theme: 'Theme',
     themeNeutral: 'dsh neutral',
+    themeOriginalBlue: 'Original blue',
     layoutGrowAction: 'Full expand: the card follows the diagram height',
     layoutScrollAction: 'Scroll container: tall diagrams scroll inside the card',
     loadFailed: 'Mermaid engine not found',
@@ -2716,9 +2757,10 @@ const DICT = {
     zoomOut: '缩小',
     zoomFit: '适应窗口',
     zoomClose: '关闭',
-    zoomHint: '滚轮缩放 · 左键拖动平移 · 双击文字选中 · Esc 关闭',
+    zoomHint: '滚轮缩放 · 拖动文字选中 · 拖动空白处平移 · Esc 关闭',
     theme: '主题',
     themeNeutral: 'dsh 中性',
+    themeOriginalBlue: '初版蓝',
     layoutGrowAction: '完整展开：卡片随图变高',
     layoutScrollAction: '滚动容器：高图在卡片内滚动',
     loadFailed: '图表引擎未找到',
@@ -2889,6 +2931,24 @@ const stackFlowchart = (svg, nodes, edges, groups, padding) => {
     svg.setAttribute('width', String(w))
     svg.setAttribute('height', String(h))
   }
+}
+
+/** Find the label under a pointer or a selection endpoint. */
+const diagramLabelAt = (target) => {
+  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null
+  return element?.closest(DIAGRAM_LABEL) ?? null
+}
+
+/** Restore authored line breaks when copying an entire SVG label. */
+const copyDiagramLabel = (event) => {
+  const selection = window.getSelection()
+  if (event.clipboardData === null || selection?.isCollapsed !== false) return
+  const label = diagramLabelAt(selection.anchorNode)
+  const text = label?.dataset.dshMermaidLabelText
+  if (text === undefined || !label.contains(selection.focusNode)
+    || selection.getRangeAt(0).toString() !== label.textContent) return
+  event.clipboardData.setData('text/plain', text)
+  event.preventDefault()
 }
 
 /** SVG text selection concatenates tspan rows. Recover the original plain-text breaks where available. */
@@ -3533,7 +3593,7 @@ const __plugin =  {
         padding: ${ZOOM_PAPER_PAD}px;
       }
       .dsh-mermaid-zoom-paper > svg { display: block; }
-      ${VIEWER_LABEL} {
+      ${DIAGRAM_LABEL} {
         user-select: text;
         cursor: text;
       }
@@ -3781,14 +3841,14 @@ const __plugin =  {
     // what the key holds.
     let configuredKey = null
     let configuredOn = null
-    /** @param scheme - the active colour scheme, read once by the caller. */
-    const configure = (mermaid, scheme) => {
-      const key = `${scheme}|${state.variant}`
+    /** @param variant - the palette available for the diagram being rendered. */
+    const configure = (mermaid, scheme, variant) => {
+      const key = `${scheme}|${variant}`
       // The instance check covers a shell that swaps `window.mermaid` for a
       // fresh one, which would leave our key pointing at a config nobody applied.
       if (configuredKey === key && configuredOn === mermaid) return
       mermaid.initialize({
-        ...configForVariant(scheme, state.variant),
+        ...configForVariant(scheme, variant),
         startOnLoad: false,
         securityLevel: 'strict',
         suppressErrorRendering: true,
@@ -4029,7 +4089,7 @@ const __plugin =  {
       record.block.toggleAttribute(READING_FLOW, readable && flowchart)
       record.canvas.hidden = !readable
       record.canvas.classList.toggle('dsh-mermaid-zoomable', readable)
-      record.canvas.title = readable ? t('zoom') : ''
+      record.canvas.title = readable && !flowchart ? t('zoom') : ''
       record.zoom.hidden = !readable
       record.source.hidden = failed
       record.source.setAttribute('aria-pressed', String(record.showSource))
@@ -4201,8 +4261,11 @@ const __plugin =  {
         if (!record.showSource) fitReading(record)
       })
       zoom.addEventListener('click', () => openViewer(record))
-      canvas.addEventListener('click', () => {
-        if (record.done === true && !record.showSource) openViewer(record)
+      canvas.addEventListener('click', (event) => {
+        if (record.done !== true || record.showSource || diagramLabelAt(event.target) !== null) return
+        const selection = window.getSelection()
+        if (selection?.isCollapsed === false && canvas.contains(selection.anchorNode)) return
+        openViewer(record)
       })
       holder.append(head, canvas, error)
       block.append(holder)
@@ -4375,7 +4438,6 @@ const __plugin =  {
         focus: null,
         /** the pointer gesture in flight */
         drag: null,
-        selectedLabel: null,
         width: 0,
         height: 0,
         scale: 1,
@@ -4434,10 +4496,13 @@ const __plugin =  {
           })
         }
       }, { passive: false })
-      on(stage, 'selectstart', (event) => event.preventDefault())
+      on(stage, 'selectstart', (event) => {
+        if (viewer.drag !== null || diagramLabelAt(event.target) === null) event.preventDefault()
+      })
       on(stage, 'dragstart', (event) => event.preventDefault())
       on(stage, 'pointerdown', (event) => {
         if (!active() || !event.isPrimary || event.button !== 0) return
+        if (event.pointerType === 'mouse' && diagramLabelAt(event.target) !== null) return
         viewer.drag = {
           id: event.pointerId,
           x: event.clientX,
@@ -4488,7 +4553,7 @@ const __plugin =  {
       on(window, 'pointercancel', endDrag)
       on(stage, 'dblclick', (event) => {
         if (!active()) return
-        const label = event.target instanceof Element ? event.target.closest(VIEWER_LABEL) : null
+        const label = diagramLabelAt(event.target)
         const selection = window.getSelection()
         if (label !== null && selection !== null && label.textContent.trim() !== '') {
           event.preventDefault()
@@ -4496,7 +4561,6 @@ const __plugin =  {
           range.selectNodeContents(label)
           selection.removeAllRanges()
           selection.addRange(range)
-          viewer.selectedLabel = label
           return
         }
         if (!viewer.atFit) {
@@ -4505,15 +4569,6 @@ const __plugin =  {
         }
         const rect = stage.getBoundingClientRect()
         zoomViewerAt(viewer, 1, event.clientX - rect.left, event.clientY - rect.top)
-      })
-      on(document, 'copy', (event) => {
-        const label = viewer.selectedLabel
-        const selection = window.getSelection()
-        const text = label?.dataset.dshMermaidLabelText
-        if (!active() || text === undefined || event.clipboardData === null || selection?.isCollapsed !== false
-          || !label.contains(selection.anchorNode) || !label.contains(selection.focusNode)) return
-        event.clipboardData.setData('text/plain', text)
-        event.preventDefault()
       })
       on(window, 'resize', () => {
         if (!active()) return
@@ -4587,7 +4642,6 @@ const __plugin =  {
       if (viewer === null || viewer.record === null) return
       viewer.record = null
       viewer.drag = null
-      viewer.selectedLabel = null
       viewer.stage.removeAttribute('data-dragging')
       viewer.el.hidden = true
       viewer.pan.replaceChildren()
@@ -5019,7 +5073,7 @@ const __plugin =  {
       const scheme = themeScheme()
       const palette = `${scheme}|${state.variant}`
       const code = record.code
-      configure(mermaid, scheme)
+      configure(mermaid, scheme, themeVariantFor(state.variant, record.kindName))
       // The card is already showing this diagram in this palette. Only a
       // redundant theme event or a repaint racing a paint reaches here, and a
       // Mermaid render is three orders of magnitude more expensive than this
@@ -5253,8 +5307,10 @@ const __plugin =  {
       )) stale.remove()
       observer.observe(target, { childList: true, subtree: true, characterData: true })
       scan(target)
+      document.addEventListener('copy', copyDiagramLabel)
       return () => {
         state.disposed = true
+        document.removeEventListener('copy', copyDiagramLabel)
         observer.disconnect()
         for (const timer of state.timers.values()) window.clearTimeout(timer)
         state.timers.clear()

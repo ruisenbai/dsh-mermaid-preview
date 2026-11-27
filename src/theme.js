@@ -1,8 +1,7 @@
 /**
  * dsh-mermaid-preview — the diagram theme.
  *
- * Two hand-built Mermaid `base` themes, both derived from the host's type stack
- * and geometry:
+ * Mermaid `base` themes share the plugin's font stack and diagram layout:
  *
  *   radix  (default) — Radix Colors: 12-step scales, step-9 solids for strokes,
  *          slate neutrals for text/surfaces. Open, even, modern.
@@ -13,6 +12,7 @@
  *          follows each system's corner radius).
  *   quiet  — the DSH-native neutral theme (white/graphite nodes, hairline
  *          strokes, DeepSeek blue accents).
+ *   original-blue — the local preview's original light and dark flowchart palettes.
  *
  * Switch with `THEME_VARIANT` below (one line, rebuild). `CONFIG` and the font
  * stack are shared; only the palettes, per-scheme Journey band arrays and the
@@ -1185,6 +1185,7 @@ export const flowchartNodeGeometry = (node, useDefaultWrapping) => {
 
 /** Finish a decision outline with the colors already assigned by the theme and node classes. */
 export const styleFlowchartDecision = (outline) => {
+  outline.parentElement?.setAttribute('data-dsh-mermaid-decision', '')
   outline.style.setProperty('rx', '14px', 'important')
   outline.style.setProperty('ry', '14px', 'important')
   outline.style.setProperty('stroke-dasharray', '2 3', 'important')
@@ -1660,6 +1661,8 @@ const makeThemeVariables = (rawPalette) => {
  * themeCSS
  * ------------------------------------------------------------------------- */
 
+const nodeCornerCSS = (radius) => `.node rect { rx: ${radius}px; ry: ${radius}px; }`
+
 /**
  * 6-colour node cycle. Targets only `.nodes g.node` so subgraph/cluster boxes
  * (drawn in `.clusters`) are never swallowed. `:not(.mindmap-node)` keeps the
@@ -1869,7 +1872,7 @@ ${gitChipRules}
   .mouth { stroke: ${p.darkTint ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.35)'}; }
 
   /* radii follow the design system's shape language */
-  .node rect { rx: ${corner}px; ry: ${corner}px; }
+  ${nodeCornerCSS(corner)}
   g.classGroup rect { rx: ${cornerSmall}px; ry: ${cornerSmall}px; }
   rect.actor { rx: ${corner}px; ry: ${corner}px; }
   .labelBox { rx: ${cornerSmall}px; ry: ${cornerSmall}px; }
@@ -2308,11 +2311,42 @@ const DESIGN_VARIANTS = Object.fromEntries(
   ]),
 )
 
+/** Node and line colors from the local preview 0.1.1 and decision colors from 0.1.2. */
+const ORIGINAL_BLUE = {
+  light: {
+    variables: {
+      darkMode: false, background: '#ffffff', primaryColor: '#e5f1fb', primaryTextColor: '#173951',
+      primaryBorderColor: '#7396af', lineColor: '#5e7383', edgeLabelBackground: '#f1f7fc',
+      clusterBkg: '#f7f9fb', clusterBorder: '#a4b5c3', titleColor: '#344d60',
+    },
+    decision: { fill: '#eaf4fc', stroke: '#587c97', text: '#193f5b' },
+  },
+  dark: {
+    variables: {
+      darkMode: true, background: '#2c2d2f', primaryColor: '#163b56', primaryTextColor: '#e2f1fc',
+      primaryBorderColor: '#678ca5', lineColor: '#a0b3c0', edgeLabelBackground: '#102938',
+      clusterBkg: '#282f36', clusterBorder: '#556875', titleColor: '#d6e4ee',
+    },
+    decision: { fill: '#001620', stroke: '#20405f', text: '#98cdff' },
+  },
+}
+
+const ORIGINAL_BLUE_THEMES = Object.fromEntries(
+  Object.entries(ORIGINAL_BLUE).map(([scheme, { variables, decision }]) => [scheme, {
+    theme: 'base',
+    themeVariables: { ...variables, fontSize: '14px' },
+    themeCSS: `
+      ${nodeCornerCSS(DESIGN_PALETTES.radix[scheme].radius)}
+      .edgeLabel rect.background { opacity: 1; stroke: ${variables.primaryBorderColor}; stroke-width: 1px; }
+      [data-dsh-mermaid-decision] > rect.label-container { fill: ${decision.fill}; stroke: ${decision.stroke}; }
+      [data-dsh-mermaid-decision] .label text,
+      [data-dsh-mermaid-decision] .label .nodeLabel { fill: ${decision.text}; color: ${decision.text}; }
+    `,
+  }]),
+)
+
 /**
- * The default variant. `radix` is the default (Radix Colors, the author's pick);
- * other options: `apple`, `github`, `carbon`, `atlassian`, `material`, `polaris`,
- * or `quiet` for the DSH-native neutral look. The plugin's card header switches
- * variants at runtime; this constant is the fallback until the reader picks one.
+ * Variant used until the reader selects one in the card header.
  */
 export const THEME_VARIANT = 'radix'
 
@@ -2321,7 +2355,12 @@ export const THEME_VARIANTS = {
   quiet: { themes: QUIET_THEMES, schemeConfig: QUIET_SCHEME_CONFIG },
   apple: { themes: APPLE_THEMES, schemeConfig: APPLE_SCHEME_CONFIG },
   ...DESIGN_VARIANTS,
+  'original-blue': { themes: ORIGINAL_BLUE_THEMES, schemeConfig: DESIGN_VARIANTS.radix.schemeConfig },
 }
+
+/** The local preview drew flowcharts. Render other diagram types with the regular default when Original blue is selected. */
+export const themeVariantFor = (variant, kind) =>
+  variant === 'original-blue' && kind !== 'flowchart' && kind !== 'flowchart-elk' ? 'radix' : variant
 
 /**
  * Three representative solid hues per variant, for the in-card theme menu.
@@ -2331,6 +2370,7 @@ export const THEME_VARIANTS = {
 export const THEME_SWATCHES = {
   quiet: ['#4d6bfe', '#8a9099', '#c4c8cc'],
   apple: ['#0a84ff', '#30d158', '#ff9f0a'],
+  'original-blue': [ORIGINAL_BLUE.light.variables.primaryColor, ORIGINAL_BLUE.dark.variables.primaryColor, ORIGINAL_BLUE.dark.decision.fill],
   ...Object.fromEntries(
     Object.entries(DESIGN_PALETTES).map(([name, palette]) => [
       name,
