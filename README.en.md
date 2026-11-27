@@ -177,16 +177,14 @@ Palette, card and viewer repaint together on a theme switch; UI copy goes throug
 dsh's locale service, so it flips with the interface language.
 
 **📐 The diagram fits the card**
-Every diagram type fits the column width completely — wide diagrams scale down to show
-the whole picture (no cropping, no horizontal scroll), small ones grow up to 1.5×. Card
-layout toggles between **scroll container** (default: tall diagrams scroll inside the
-card) and **fully expanded** (the card grows); the choice is remembered.
+Wide flowchart cards can extend up to 10 CJK character widths past each text margin. They resize with the chat and sidebar, keeping room at the edges. Independent flows stack in source order, with connected groups laid out together. Use the card header to switch between scrolling inside the card and expanding to full height. Your choice is saved.
+
+Long Chinese labels have more room to wrap and keep explicit line breaks. Decisions appear as rounded boxes with dashed outlines, using the current theme or the colors set in the diagram.
 
 **🔍 Full-window viewer**
-Click the diagram or the header's zoom control: blurred mask, floating toolbar, wheel
-zoom anchored at the cursor, drag to pan, fit-to-window (small diagrams fill the
-window, capped at 2.5×) / 1:1, double-click to toggle, `0` to reset, `Esc` to close.
-That is where detail reading happens.
+Click the diagram or its zoom control to open the viewer. Roll the mouse wheel to zoom at the cursor and drag with the left button to pan. Double-click a node label, arrow label, or group title to select it, then use `Ctrl+C` (`Cmd+C` on macOS) or the context menu to copy. Double-click an empty area of the drawing to toggle fit and 1:1. Press `0` to reset and `Esc` to close.
+
+With the Mermaid sidebar plugin enabled, the same message's flowcharts are available in chat and in the sidebar.
 
 **🔌 Works offline, zero network requests**
 The Mermaid engine **ships with the package** (`dist/client.mermaid.js`) and is served

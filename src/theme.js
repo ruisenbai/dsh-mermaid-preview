@@ -1168,6 +1168,28 @@ export const CONFIG = {
   block: { useMaxWidth: true, padding: 8 },
 }
 
+const FLOWCHART_DECISIONS = new Set(['diam', 'diamond', 'decision', 'question'])
+
+/** Set the label width and decision geometry before Mermaid lays out the arrows. */
+export const flowchartNodeGeometry = (node, useDefaultWrapping) => {
+  if (node.isGroup) return false
+  if (useDefaultWrapping && /\p{Script=Han}/u.test(node.label ?? '')) {
+    node.wrappingWidth = 272
+    node.cssClasses += ' dsh-mermaid-cjk-label'
+  }
+  if (!FLOWCHART_DECISIONS.has(node.shape)) return false
+  node.shape = 'rounded'
+  node.look = 'classic'
+  return true
+}
+
+/** Finish a decision outline with the colors already assigned by the theme and node classes. */
+export const styleFlowchartDecision = (outline) => {
+  outline.style.setProperty('rx', '14px', 'important')
+  outline.style.setProperty('ry', '14px', 'important')
+  outline.style.setProperty('stroke-dasharray', '2 3', 'important')
+}
+
 /**
  * Scheme-dependent diagram config. Most diagram config is scheme-neutral, but
  * Journey paints its section bands from `journey.sectionFills` (a config array,

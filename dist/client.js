@@ -1173,6 +1173,28 @@ const CONFIG = {
   block: { useMaxWidth: true, padding: 8 },
 }
 
+const FLOWCHART_DECISIONS = new Set(['diam', 'diamond', 'decision', 'question'])
+
+/** Set the label width and decision geometry before Mermaid lays out the arrows. */
+const flowchartNodeGeometry = (node, useDefaultWrapping) => {
+  if (node.isGroup) return false
+  if (useDefaultWrapping && /\p{Script=Han}/u.test(node.label ?? '')) {
+    node.wrappingWidth = 272
+    node.cssClasses += ' dsh-mermaid-cjk-label'
+  }
+  if (!FLOWCHART_DECISIONS.has(node.shape)) return false
+  node.shape = 'rounded'
+  node.look = 'classic'
+  return true
+}
+
+/** Finish a decision outline with the colors already assigned by the theme and node classes. */
+const styleFlowchartDecision = (outline) => {
+  outline.style.setProperty('rx', '14px', 'important')
+  outline.style.setProperty('ry', '14px', 'important')
+  outline.style.setProperty('stroke-dasharray', '2 3', 'important')
+}
+
 /**
  * Scheme-dependent diagram config. Most diagram config is scheme-neutral, but
  * Journey paints its section bands from `journey.sectionFills` (a config array,
@@ -2592,6 +2614,15 @@ const MAX_READING_SCALE = 1.5
  */
 const TALL_DIAGRAM_HEIGHT = 600
 
+const READING_FLOW = 'data-dsh-mermaid-reading-flow'
+const FLOW_WIDTH = '--dsh-mermaid-natural-flow-width'
+const FLOWCHART_SVG = 'data-dsh-mermaid-flowchart'
+
+const LABEL_FONT_PROPERTIES = ['font-family', 'font-size', 'font-style', 'font-weight', 'line-height', 'letter-spacing']
+const HTML_LABEL_BLOCKS = 'foreignObject > div, foreignObject :is(p, li, td, th, blockquote, dd, dt, h1, h2, h3, h4, h5, h6)'
+
+const VIEWER_LABEL = '.dsh-mermaid-zoom-paper :is(.node .label, .rough-node .label, .cluster-label, g.edgeLabel .label) :is(text, .nodeLabel, span.edgeLabel)'
+
 /** Attribute marking the body we hide while the diagram is shown. */
 const HIDDEN = 'data-dsh-mermaid-hidden'
 
@@ -2668,7 +2699,7 @@ const DICT = {
     zoomOut: 'Zoom out',
     zoomFit: 'Fit',
     zoomClose: 'Close',
-    zoomHint: 'Scroll to zoom · Drag to pan · Esc to close',
+    zoomHint: 'Scroll to zoom · Drag to pan · Double-click a label to select it · Esc to close',
     theme: 'Theme',
     themeNeutral: 'dsh neutral',
     layoutGrowAction: 'Full expand: the card follows the diagram height',
@@ -2690,7 +2721,7 @@ const DICT = {
     zoomOut: '缩小',
     zoomFit: '适应窗口',
     zoomClose: '关闭',
-    zoomHint: '滚轮缩放 · 拖拽平移 · Esc 关闭',
+    zoomHint: '滚轮缩放 · 左键拖动平移 · 双击文字选中 · Esc 关闭',
     theme: '主题',
     themeNeutral: 'dsh 中性',
     layoutGrowAction: '完整展开：卡片随图变高',
@@ -2768,6 +2799,181 @@ const messageOf = (error) => {
   if (error instanceof Error && error.message !== '') return error.message
   const text = String(error)
   return text === '' ? 'unknown error' : text
+}
+
+/** Find connected components using the edges and subgraph membership Mermaid lays out. */
+const flowComponents = (nodes, edges) => {
+  const adjacent = new Map(nodes.map(({ id }) => [id, []]))
+  const link = (a, b) => {
+    if (!adjacent.has(a) || !adjacent.has(b)) return
+    adjacent.get(a).push(b)
+    adjacent.get(b).push(a)
+  }
+  for (const { id, parentId } of nodes) link(id, parentId)
+  for (const { start, end } of edges) link(start, end)
+
+  const components = new Map()
+  for (const id of adjacent.keys()) {
+    if (components.has(id)) continue
+    components.set(id, id)
+    const pending = [id]
+    while (pending.length) {
+      for (const neighbor of adjacent.get(pending.pop())) {
+        if (components.has(neighbor)) continue
+        components.set(neighbor, id)
+        pending.push(neighbor)
+      }
+    }
+  }
+  return components
+}
+
+/** Stack independent flows without changing any of their nodes or arrow routes. */
+const stackFlowchart = (svg, nodes, edges, groups, padding) => {
+  const layout = svg.querySelector('g.root')
+  if (layout === null || nodes.length < 2) return
+  const components = flowComponents(nodes, edges)
+  const sourceOrder = new Set(nodes.filter((node) => !node.isGroup).map(({ id }) => components.get(id)))
+  const groupOrder = new Set(groups.filter((id) => components.has(id)).map((id) => components.get(id)))
+  const count = new Set(components.values()).size
+  if (count < 2) return
+  const order = groupOrder.size === count ? groupOrder : new Set([...sourceOrder, ...groupOrder])
+  const byDomId = new Map(nodes.map(({ id, domId }) => [`${svg.id}-${domId ?? id}`, components.get(id)]))
+  const byEdge = new Map(edges.map(({ id, start }) => [id, components.get(start)]))
+  for (const { start, end } of edges) {
+    if (start !== end) continue
+    // Dagre gives a self-loop two helper nodes, separate from the edge.
+    for (const suffix of [1, 2]) byDomId.set(`${start}---${end}---${suffix}`, components.get(start))
+  }
+
+  const matrix = svg.getScreenCTM()
+  if (matrix === null) return
+  const inverse = matrix.inverse()
+  const parts = new Map()
+  for (const layer of layout.children) {
+    for (const el of layer.children) {
+      if (!(el instanceof SVGGraphicsElement)) continue
+      const box = el.getBoundingClientRect()
+      if (!box.width && !box.height) continue
+      const nested = el.querySelector('.cluster[id], .node[id], .rough-node[id]')
+      const edgeId = el.dataset.id ?? el.querySelector('[data-id]')?.dataset.id
+      const owner = byDomId.get(el.id) ?? byDomId.get(nested?.id) ?? byEdge.get(edgeId)
+      // A renderer we do not recognize can still show its native layout in full.
+      if (owner === undefined) return
+      const part = parts.get(owner) ?? { items: [], left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
+      const start = new DOMPoint(box.left, box.top).matrixTransform(inverse)
+      const end = new DOMPoint(box.right, box.bottom).matrixTransform(inverse)
+      part.items.push(el)
+      part.left = Math.min(part.left, start.x)
+      part.top = Math.min(part.top, start.y)
+      part.right = Math.max(part.right, end.x)
+      part.bottom = Math.max(part.bottom, end.y)
+      parts.set(owner, part)
+    }
+  }
+
+  const visible = Array.from(order, (id) => parts.get(id)).filter(Boolean)
+  if (visible.length < 2 || visible.length !== parts.size) return
+  const width = Math.max(...visible.map(({ left, right }) => right - left))
+  let y = 0
+  for (const { left, right, top, bottom, items } of visible) {
+    for (const item of items) {
+      const offset = svg.createSVGTransform()
+      offset.setTranslate((width - (right - left)) / 2 - left, y - top)
+      item.transform.baseVal.insertItemBefore(offset, 0)
+    }
+    y += bottom - top + 24
+  }
+  svg.querySelector('.flowchartTitleText')?.setAttribute('x', String(width / 2))
+  const bounds = svg.getBBox()
+  const w = bounds.width + padding * 2
+  const h = bounds.height + padding * 2
+  svg.setAttribute('viewBox', `${bounds.x - padding} ${bounds.y - padding} ${w} ${h}`)
+  if (svg.getAttribute('width') === '100%') svg.style.maxWidth = `${w}px`
+  else {
+    svg.setAttribute('width', String(w))
+    svg.setAttribute('height', String(h))
+  }
+}
+
+/** SVG text selection concatenates tspan rows. Recover the original plain-text breaks where available. */
+const saveLabelBreaks = (text, source) => {
+  if (text === null || !source || text.children.length < 2) return
+  const html = document.createElement('template')
+  html.innerHTML = source.replaceAll('ﬂ°°', '&#').replaceAll('ﬂ°', '&').replaceAll('¶ß', ';')
+  for (const br of html.content.querySelectorAll('br')) br.replaceWith('\n')
+  const plain = html.content.textContent.trim()
+  const unspaced = (value) => value.replace(/\s+/gu, '')
+  text.dataset.dshMermaidLabelText = unspaced(plain) === unspaced(text.textContent)
+    ? plain
+    : Array.from(text.querySelectorAll(':scope > tspan'), (row) => row.textContent).join('\n').trim()
+}
+
+/** Keep Mermaid's measured typography when HTML labels move into styled chat content. */
+const keepLabelFontMetrics = (svg) => {
+  const measured = Array.from(svg.querySelectorAll(HTML_LABEL_BLOCKS), (element) => {
+    const style = getComputedStyle(element)
+    return { element, values: LABEL_FONT_PROPERTIES.map((property) => style.getPropertyValue(property)) }
+  })
+  for (const { element, values } of measured) {
+    // Conversation typography can apply important declarations directly to paragraphs.
+    for (const [index, property] of LABEL_FONT_PROPERTIES.entries()) {
+      element.style.setProperty(property, values[index], 'important')
+    }
+  }
+}
+
+/** Draw through the bundled flowchart renderer, keeping the Markdown and theme inputs intact. */
+const renderFlowchart = async (mermaid, renderer, id, source) => {
+  const draw = renderer.draw
+  renderer.draw = async function (code, diagramId, version, diagram) {
+    if (diagramId !== id) return draw.call(this, code, diagramId, version, diagram)
+    const svg = document.getElementById(id)
+    if (svg instanceof SVGSVGElement) svg.setAttribute(FLOWCHART_SVG, '')
+    const db = diagram.db
+    const getData = db.getData
+    const groups = db.getSubGraphs().map((group) => group.id)
+    let nodes, edges, decisions, padding
+    // The pinned Mermaid renderer reads this FlowDB method synchronously before layout.
+    db.getData = () => {
+      delete db.getData
+      const data = getData.call(db)
+      const wrapping = data.config.flowchart?.wrappingWidth
+      const defaultWrapping = mermaid.mermaidAPI.defaultConfig.flowchart?.wrappingWidth
+      nodes = data.nodes.map(({ id: nodeId, domId, parentId, isGroup, label }) =>
+        ({ id: nodeId, domId, parentId, isGroup, label }))
+      edges = data.edges.map(({ id: edgeId, start, end, label }) => ({ id: edgeId, start, end, label }))
+      decisions = data.nodes.filter((node) => flowchartNodeGeometry(node, wrapping === defaultWrapping))
+        .map(({ domId }) => domId)
+      padding = data.config.flowchart?.diagramPadding ?? 8
+      return data
+    }
+    try {
+      await draw.call(this, code, diagramId, version, diagram)
+    } finally {
+      delete db.getData
+    }
+    if (!(svg instanceof SVGSVGElement) || nodes === undefined) return
+    for (const domId of decisions) {
+      const outline = svg.getElementById(`${id}-${domId}`)?.querySelector(':scope > rect.label-container')
+      if (outline) styleFlowchartDecision(outline)
+    }
+    for (const node of nodes) {
+      const group = svg.getElementById(`${id}-${node.domId ?? node.id}`)
+      if (group) saveLabelBreaks(group.querySelector('.label text, .cluster-label text'), node.label)
+    }
+    const edgeLabels = new Map(edges.map((edge) => [edge.id, edge.label]))
+    for (const label of svg.querySelectorAll('g.edgeLabel > .label[data-id]')) {
+      saveLabelBreaks(label.querySelector('text'), edgeLabels.get(label.dataset.id))
+    }
+    stackFlowchart(svg, nodes, edges, groups, padding)
+    keepLabelFontMetrics(svg)
+  }
+  try {
+    return await mermaid.render(id, source)
+  } finally {
+    renderer.draw = draw
+  }
 }
 
 const __plugin =  {
@@ -2953,6 +3159,21 @@ const __plugin =  {
       .md-code-block[data-dsh-mermaid] > [data-code-block-content] { display: contents; }
       .md-code-block[data-dsh-mermaid] > [data-code-block-content] > pre { order: 1; margin: 0 !important; }
       .dsh-mermaid { order: 0; display: flex; flex-direction: column; min-width: 0; }
+
+      [data-conversation-scroll] .md-code-block[${READING_FLOW}] {
+        --dsh-mermaid-spare: max(0px, (100cqw - var(--dsh-chat-content-width, 100cqw)) / 2 - 8px);
+        --dsh-mermaid-needed: (var(${FLOW_WIDTH}, 0px) + 44px - 100%) / 2;
+        --dsh-mermaid-bleed: clamp(0px, var(--dsh-mermaid-needed), min(10ic, var(--dsh-mermaid-spare)));
+        box-sizing: border-box;
+        width: calc(100% + 2 * var(--dsh-mermaid-bleed));
+        max-width: none;
+        margin-inline: calc(-1 * var(--dsh-mermaid-bleed));
+      }
+      .dsh-mermaid-cjk-label .nodeLabel { text-wrap-style: pretty; }
+      /* Keep label paragraphs the same size in Mermaid's measuring host and chat. */
+      svg[${FLOWCHART_SVG}] foreignObject p { margin-block: 0; }
+      /* The measured HTML viewport can round down at fractional zoom. */
+      svg[${FLOWCHART_SVG}] foreignObject { overflow: visible; }
 
       .dsh-mermaid-head {
         display: flex;
@@ -3150,10 +3371,6 @@ const __plugin =  {
          silently disappears when printed is not worth 1.3%. */
       .dsh-mermaid-canvas {
         display: block;
-        /* NOT a scroll container: the diagram is always pinned to the column
-           width and a tall one simply makes the card taller. A scrollable
-           inner box would swallow wheel events over the diagram and stop the
-           message list from scrolling while the pointer is on a chart. */
         padding: 6px 22px 20px;
       }
       .dsh-mermaid-canvas[hidden] { display: none !important; }
@@ -3170,10 +3387,29 @@ const __plugin =  {
       /* fitReading pins the width whenever the diagram has to scale: wide ones
          shrink to the column, small-and-short ones grow a little. Tall
          diagrams keep natural size and grow the card instead. */
-      .dsh-mermaid-canvas.dsh-mermaid-fit svg {
+      .dsh-mermaid-canvas.dsh-mermaid-fit > svg {
         width: var(--dsh-mermaid-fit-width);
         max-width: none !important;
         height: auto !important;
+      }
+      .dsh-mermaid-flow-frame[data-fitted] {
+        position: relative;
+        width: calc(var(--dsh-mermaid-drawing-width) * var(--dsh-mermaid-reading-scale));
+        height: calc(var(--dsh-mermaid-drawing-height) * var(--dsh-mermaid-reading-scale));
+        margin-inline: auto;
+        overflow: clip;
+      }
+      .dsh-mermaid-flow-frame[data-fitted] > .dsh-mermaid-flow-drawing {
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform: scale(var(--dsh-mermaid-reading-scale));
+        transform-origin: 0 0;
+      }
+      .dsh-mermaid-flow-frame[data-fitted] .dsh-mermaid-flow-drawing > svg {
+        width: var(--dsh-mermaid-drawing-width);
+        height: var(--dsh-mermaid-drawing-height);
+        max-width: none !important;
       }
       .dsh-mermaid-canvas.dsh-mermaid-zoomable { cursor: zoom-in; }
       @keyframes dsh-mermaid-ink { from { opacity: 0; } }
@@ -3302,6 +3538,11 @@ const __plugin =  {
         padding: ${ZOOM_PAPER_PAD}px;
       }
       .dsh-mermaid-zoom-paper > svg { display: block; }
+      ${VIEWER_LABEL} {
+        user-select: text;
+        cursor: text;
+      }
+      .dsh-mermaid-zoom-stage[data-dragging] * { cursor: grabbing; }
       /* The controls float in a pill instead of stretching a bar across the
          window: the diagram keeps the whole stage, the chrome stays light. */
       .dsh-mermaid-zoom-bar {
@@ -3381,6 +3622,9 @@ const __plugin =  {
         .dsh-mermaid-zoom-hint { display: none; }
         .dsh-mermaid-zoom-kind { display: none; }
         .dsh-mermaid-zoom-bar { top: 12px; }
+      }
+      @media (hover: none) {
+        .dsh-mermaid-zoom-hint { display: none; }
       }
       @media (prefers-reduced-motion: reduce) {
         .dsh-mermaid-canvas svg,
@@ -3682,12 +3926,8 @@ const __plugin =  {
     }
 
     /**
-     * Fit a diagram to the card: a wide one is scaled down to the canvas width
-     * (the stylesheet's `max-width:100%` does the shrinking), a small one is
-     * magnified up to MAX_READING_SCALE inside the canvas' height budget. The
-     * whole diagram is always visible; detail comes from the viewer. Called
-     * after every render, after the source view returns, and whenever the
-     * card's width changes.
+     * Fit the drawing to the card width after rendering, returning from source,
+     * or resizing the card. A short diagram may grow up to MAX_READING_SCALE.
      */
     const fitReading = (record) => {
       const svg = record.canvas.querySelector('svg')
@@ -3711,22 +3951,26 @@ const __plugin =  {
         record.fitKey = undefined
         return
       }
-      // Width is the only axis the card ever fits to: a wide diagram shrinks
-      // to the column, and a tall one just makes the card taller (no inner
-      // scroll container, so wheel events always reach the message list).
+      // The reader's layout choice controls height. Fit the SVG to the canvas width.
       const fit = available / size.width
       // Only small-and-short diagrams grow; a long sequence/C4 diagram keeps
       // 1:1 instead of becoming a poster.
       const maxScale = size.height > TALL_DIAGRAM_HEIGHT ? 1 : MAX_READING_SCALE
       const scale = Math.min(fit, maxScale)
 
-      // Setting the svg width changes the canvas height, which wakes the
+      // Changing the drawing's displayed size wakes the
       // ResizeObserver; this key makes the second pass a no-op instead of a
       // write/measure loop.
       const key = `${Math.round(available)}|${Math.round(size.width)}|${Math.round(size.height)}`
       if (record.fitKey === key) return
       record.fitKey = key
 
+      const frame = record.flowFrame
+      if (frame !== null) {
+        frame.style.setProperty('--dsh-mermaid-reading-scale', String(scale))
+        frame.setAttribute('data-fitted', '')
+        return
+      }
       const sized = Math.abs(scale - 1) > 0.001
       record.canvas.classList.toggle('dsh-mermaid-fit', sized)
       if (sized) {
@@ -3786,6 +4030,8 @@ const __plugin =  {
       const readable = record.done === true && !failed && !record.showSource
       record.kind.textContent = record.kindName ?? LANGUAGE
       record.head.dataset.dshMermaidKind = record.kindName ?? LANGUAGE
+      const flowchart = record.kindName === 'flowchart'
+      record.block.toggleAttribute(READING_FLOW, readable && flowchart)
       record.canvas.hidden = !readable
       record.canvas.classList.toggle('dsh-mermaid-zoomable', readable)
       record.canvas.title = readable ? t('zoom') : ''
@@ -3920,6 +4166,7 @@ const __plugin =  {
         source,
         zoom,
         canvas,
+        flowFrame: null,
         error,
         errorTitle,
         errorNote,
@@ -4133,6 +4380,7 @@ const __plugin =  {
         focus: null,
         /** the pointer gesture in flight */
         drag: null,
+        selectedLabel: null,
         width: 0,
         height: 0,
         scale: 1,
@@ -4185,9 +4433,16 @@ const __plugin =  {
         // A wheel notch is ~100px; one line of text scroll is ~3px.
         const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.002))
         zoomViewerAt(viewer, viewer.scale * factor, event.clientX - rect.left, event.clientY - rect.top)
+        if (viewer.drag !== null && (event.buttons & 1) !== 0) {
+          Object.assign(viewer.drag, {
+            x: event.clientX, y: event.clientY, originX: viewer.x, originY: viewer.y, usedWheel: true,
+          })
+        }
       }, { passive: false })
+      on(stage, 'selectstart', (event) => event.preventDefault())
+      on(stage, 'dragstart', (event) => event.preventDefault())
       on(stage, 'pointerdown', (event) => {
-        if (!active() || event.button !== 0) return
+        if (!active() || !event.isPrimary || event.button !== 0) return
         viewer.drag = {
           id: event.pointerId,
           x: event.clientX,
@@ -4196,13 +4451,7 @@ const __plugin =  {
           originY: viewer.y,
           target: event.target,
           moved: false,
-        }
-        // Capture is a convenience (dragging past the edge keeps working); a
-        // pointer the browser no longer tracks must not break the gesture.
-        try {
-          viewer.stage.setPointerCapture(event.pointerId)
-        } catch {
-          /* not capturable */
+          usedWheel: false,
         }
       })
       on(stage, 'pointermove', (event) => {
@@ -4210,36 +4459,66 @@ const __plugin =  {
         if (drag === null || drag.id !== event.pointerId) return
         const dx = event.clientX - drag.x
         const dy = event.clientY - drag.y
-        if (!drag.moved && Math.hypot(dx, dy) < ZOOM_DRAG_MIN) return
-        drag.moved = true
-        showViewer(viewer, viewer.scale, drag.originX + dx, drag.originY + dy, viewer.atFit)
-      })
-      on(stage, 'pointerup', (event) => {
-        const drag = viewer.drag
-        if (drag === null || drag.id !== event.pointerId) return
-        viewer.drag = null
-        try {
-          viewer.stage.releasePointerCapture(event.pointerId)
-        } catch {
-          /* was not captured */
+        if (!drag.moved) {
+          if (Math.hypot(dx, dy) < ZOOM_DRAG_MIN) return
+          drag.moved = true
+          stage.setAttribute('data-dragging', '')
+          // Capturing a click would retarget the label's double-click to the stage.
+          try {
+            stage.setPointerCapture(event.pointerId)
+          } catch {
+            /* the pointer is no longer capturable */
+          }
         }
+        showViewer(viewer, viewer.scale, drag.originX + dx, drag.originY + dy)
+      })
+      const endDrag = (event) => {
+        const drag = viewer.drag
+        if (drag === null || drag.id !== event.pointerId) return null
+        viewer.drag = null
+        stage.removeAttribute('data-dragging')
+        return drag
+      }
+      on(window, 'pointerup', (event) => {
+        const drag = endDrag(event)
+        if (drag === null) return
         // A press on the empty backdrop closes the viewer. A drag never does,
         // and neither does a press on the diagram itself — that one is far too
         // easy to hit by accident while panning.
         const onDiagram = drag.target !== null
           && typeof drag.target.closest === 'function'
           && drag.target.closest('.dsh-mermaid-zoom-pan') !== null
-        if (!drag.moved && !onDiagram) closeViewer()
+        if (!drag.moved && !drag.usedWheel && !onDiagram) closeViewer()
       })
-      on(stage, 'pointercancel', () => { viewer.drag = null })
+      on(window, 'pointercancel', endDrag)
       on(stage, 'dblclick', (event) => {
         if (!active()) return
+        const label = event.target instanceof Element ? event.target.closest(VIEWER_LABEL) : null
+        const selection = window.getSelection()
+        if (label !== null && selection !== null && label.textContent.trim() !== '') {
+          event.preventDefault()
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          selection.removeAllRanges()
+          selection.addRange(range)
+          viewer.selectedLabel = label
+          return
+        }
         if (!viewer.atFit) {
           fitViewer(viewer)
           return
         }
         const rect = stage.getBoundingClientRect()
         zoomViewerAt(viewer, 1, event.clientX - rect.left, event.clientY - rect.top)
+      })
+      on(document, 'copy', (event) => {
+        const label = viewer.selectedLabel
+        const selection = window.getSelection()
+        const text = label?.dataset.dshMermaidLabelText
+        if (!active() || text === undefined || event.clipboardData === null || selection?.isCollapsed !== false
+          || !label.contains(selection.anchorNode) || !label.contains(selection.focusNode)) return
+        event.clipboardData.setData('text/plain', text)
+        event.preventDefault()
       })
       on(window, 'resize', () => {
         if (!active()) return
@@ -4313,6 +4592,8 @@ const __plugin =  {
       if (viewer === null || viewer.record === null) return
       viewer.record = null
       viewer.drag = null
+      viewer.selectedLabel = null
+      viewer.stage.removeAttribute('data-dragging')
       viewer.el.hidden = true
       viewer.pan.replaceChildren()
       viewer.pan.style.width = ''
@@ -4614,6 +4895,27 @@ const __plugin =  {
      */
     const commit = (record, svg, palette) => {
       record.canvas.innerHTML = svg
+      const drawing = record.canvas.querySelector('svg')
+      record.fitKey = undefined
+      record.flowFrame = null
+      if (record.kindName === 'flowchart' && drawing !== null) {
+        const size = naturalSize(drawing)
+        record.block.style.setProperty(FLOW_WIDTH, `${size.width}px`)
+        const frame = document.createElement('div')
+        frame.className = 'dsh-mermaid-flow-frame'
+        frame.style.setProperty('--dsh-mermaid-drawing-width', `${size.width}px`)
+        frame.style.setProperty('--dsh-mermaid-drawing-height', `${size.height}px`)
+        const layer = document.createElement('div')
+        layer.className = 'dsh-mermaid-flow-drawing'
+        // Scale a naturally sized drawing, like the viewer, so HTML labels
+        // and their SVG frames keep the same placement.
+        layer.append(drawing)
+        frame.append(layer)
+        record.canvas.append(frame)
+        record.flowFrame = frame
+      } else {
+        record.block.style.removeProperty(FLOW_WIDTH)
+      }
       record.done = true
       record.failed = false
       record.failures = 0
@@ -4706,6 +5008,9 @@ const __plugin =  {
       state.visible.unobserve(record.holder)
     }
 
+    let flowchartEngine
+    let flowchartRenderer
+
     /** One diagram, rendered with the current theme. */
     const paint = async (record) => {
       // A repaint or a re-render replaces the SVG; a viewer showing the old one
@@ -4736,7 +5041,16 @@ const __plugin =  {
 
       let result
       try {
-        result = await mermaid.render(id, code)
+        if (record.kindName === 'flowchart') {
+          if (flowchartEngine !== mermaid) {
+            const flowchart = await mermaid.mermaidAPI.getDiagramFromText('flowchart TD')
+            flowchartRenderer = flowchart.renderer
+            flowchartEngine = mermaid
+          }
+          result = await renderFlowchart(mermaid, flowchartRenderer, id, code)
+        } else {
+          result = await mermaid.render(id, code)
+        }
       } catch (error) {
         // mermaid's temp nodes are `d<id>` (SVG host) and `i<id>` (sandbox
         // iframe). A failed render is allowed to leave them behind, which is
@@ -4974,6 +5288,8 @@ const __plugin =  {
         state.records.clear()
         for (const block of document.querySelectorAll('.md-code-block[data-dsh-mermaid]')) {
           delete block.dataset.dshMermaid
+          block.removeAttribute(READING_FLOW)
+          block.style.removeProperty(FLOW_WIDTH)
         }
         for (const el of document.querySelectorAll(`[${HIDDEN}]`)) el.removeAttribute(HIDDEN)
         for (const el of document.querySelectorAll(`[${BANNER_HIDDEN}]`)) el.removeAttribute(BANNER_HIDDEN)
